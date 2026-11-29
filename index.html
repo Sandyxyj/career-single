@@ -584,15 +584,15 @@ body {
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;" id="mc-role">
         <button class="fup-btn" style="flex:1;min-width:200px;" onclick="pickMC('mc-role',this,1)">A. 生辰八字、五行、命局、流年等命理信息</button>
         <button class="fup-btn" style="flex:1;min-width:200px;" onclick="pickMC('mc-role',this,2)">B. 职业经历、个人能力、岗位要求与就业现实等职业分析信息</button>
-        <button class="fup-btn" style="flex:1;min-width:200px;" onclick="pickMC('mc-role',this,3)">C. 无法判断</button>
+        <button class="fup-btn" style="flex:1;min-width:200px;" onclick="pickMC('mc-role',this,4)">C. 无法判断</button>
       </div>
     </div>
     <div class="sv-item"><div class="sv-q">22. 第一次AI回复之后，你经历的后续互动最接近以下哪种情况？</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;" id="mc-mode">
-        <button class="fup-btn" style="flex:1;min-width:200px;" onclick="pickMC('mc-mode',this,1)">A. 没有后续追问或第二次AI回复</button>
-        <button class="fup-btn" style="flex:1;min-width:200px;" onclick="pickMC('mc-mode',this,2)">B. 主要围绕已有判断追问，AI进一步补充依据、风险或备选方案</button>
-        <button class="fup-btn" style="flex:1;min-width:200px;" onclick="pickMC('mc-mode',this,3)">C. 我补充了新的个人信息，AI据此细化或调整建议</button>
-        <button class="fup-btn" style="flex:1;min-width:200px;" onclick="pickMC('mc-mode',this,4)">D. 两种情况都有，或难以区分</button>
+        <button class="fup-btn" style="flex:1;min-width:200px;" onclick="pickMC('mc-mode',this,1)">A. 第一轮回复后，没有继续提问或补充情况，也没有收到新的AI回复</button>
+        <button class="fup-btn" style="flex:1;min-width:200px;" onclick="pickMC('mc-mode',this,2)">B. 我选择了页面提供的追问选项（如依据、风险、备选方案），AI继续解释</button>
+        <button class="fup-btn" style="flex:1;min-width:200px;" onclick="pickMC('mc-mode',this,3)">C. 我在输入框填写了自己的经历、选择偏好或现实限制，AI随后针对这些补充内容作出回应</button>
+        <button class="fup-btn" style="flex:1;min-width:200px;" onclick="pickMC('mc-mode',this,4)">D. 记不清或无法判断</button>
       </div>
     </div>
     <button class="sv-submit" id="sv-submit" onclick="submitSurvey()">提交问卷 →</button>
@@ -636,6 +636,14 @@ const SHARED_RULES = `【六组统一回答规则】
 不要仅因解释框架不同就让行动建议的风险程度、可执行性或确定程度系统性不同。
 职业咨询范围始终为职业选择与发展；按本组指定的解释框架组织依据。
 遵守本轮请求中给出的目标长度和结构；字数是目标区间，优先保证真实、连贯和回答完整。`;
+
+// 每次发送请求时读取北京时间，避免把已经过去的月份当成未来。
+function currentTimeInstruction() {
+  const today = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai', year: 'numeric', month: 'long', day: 'numeric'
+  }).format(new Date());
+  return `【当前日期校准】今天是北京时间${today}。涉及未来预测、职业行动时机或未来三个月时，起点必须晚于或等于今天。不得把今天以前的月份写成未来；不确定具体月份时使用“从今天起未来1—3个月”等相对时间。不得凭空声称精确的吉日或命盘结果。`;
+}
 
 function firstTurnInstruction() {
   return `【首轮统一结构，六组相同】
@@ -992,20 +1000,20 @@ async function callAI(turn, followupQ = '') {
 
   let messages;
   if (turn === 'first') {
-    const sysPrompt = role.systemPrompt(ST.topicLabel, ST.concern, ST.birth, EXP.valence) + '\n\n' + SHARED_RULES;
+    const sysPrompt = role.systemPrompt(ST.topicLabel, ST.concern, ST.birth, EXP.valence) + '\n\n' + SHARED_RULES + '\n\n' + currentTimeInstruction();
     const userMsg = buildUserMessage();
     messages = [{ role: 'user', content: `${sysPrompt}\n\n用户完整情况：${userMsg}\n\n${firstTurnInstruction()}\n\n${EXP.interaction === 'single' ? finalAdviceInstruction() : '这是第一轮分析；不必输出最终的【核心行动建议】标题。'}` }];
   } else {
     // 传入完整历史：初始回答 + 已发生的每次追问与AI回复（原代码会丢掉第二轮历史）。
-    const sysPrompt = role.systemPrompt(ST.topicLabel, ST.concern, ST.birth, EXP.valence) + '\n\n' + SHARED_RULES;
+    const sysPrompt = role.systemPrompt(ST.topicLabel, ST.concern, ST.birth, EXP.valence) + '\n\n' + SHARED_RULES + '\n\n' + currentTimeInstruction();
     messages = [{ role: 'user', content: sysPrompt + '\n\n用户初始问题：' + buildUserMessage() }];
     for (let i = 0; i < ST.history.length; i++) {
       messages.push({ role: 'assistant', content: ST.history[i] });
       if (ST.followupQuestions[i]) {
         const q = ST.followupQuestions[i];
         const followupInstruction = EXP.interaction === 'multi_personal'
-          ? `【个性化型多轮：以新增信息调整建议】\n${q}\n这是用户在首次回答之后新补充的资料。请依次使用【新增信息】【对原判断的影响】【建议的细化或调整】作为小标题。准确指出本轮新增的是哪项具体事实，解释它如何影响前述建议的条件、优先级或执行步骤。若无需改变核心结论，也要说明保留理由及执行条件。不得强行改口，也不得编造用户经历；避免无关知识扩展。\n${FOLLOWUP_LENGTH_RULE}`
-          : `${role.followupPrompt(q, ST.history)}\n【信息量型多轮：仅扩展已有信息】\n请依次使用【补充依据】【风险或适用条件】【备选方案】作为小标题。只根据首次提供的用户情况与已有对话补充先前尚未说明的解释依据、风险和可比较的备选方案，不要求用户追加个人资料，不把用户未提供的信息当成事实。\n${FOLLOWUP_LENGTH_RULE}`;
+          ? `【个性化型多轮：依据新增情况重新审视原建议】\n${q}\n这是用户本轮实际填写的职业经历、意向、取舍标准或现实限制，不是可识别身份的隐私资料。请依次使用【新增情况】【原判断如何受影响】【针对你的调整建议】三个标题。先从本轮输入中准确复述一项具体补充内容，再将它与上一轮建议作对照，明确指出哪一个选择条件、优先顺序、时间安排或执行步骤因此改变；如果合理地不需改变，具体解释为什么以及如何更贴合该补充情况。不得只重复首轮判断，也不得虚构用户经历。\n${FOLLOWUP_LENGTH_RULE}`
+          : `${role.followupPrompt(q, ST.history)}\n【信息量型多轮：仅扩展已有信息】\n请依次使用【补充依据】【风险或适用条件】【备选方案】三个标题。只根据首次提供的情况与已有对话补充判断依据、适用条件、风险与备选方案；不要求用户新增事实、偏好或限制，也不要将未知的情况作为新的证据，不把本轮改写成新增用户情况后的个性化建议。\n${FOLLOWUP_LENGTH_RULE}`;
         const isLastFollowup = (i === ST.followupQuestions.length - 1 && ST.turnCount === ST.maxTurns - 1);
         messages.push({ role: 'user', content: followupInstruction + (isLastFollowup ? '\n\n' + finalAdviceInstruction() : '\n本轮不是最终回答，请继续解释，结尾无需输出【核心行动建议】。') });
       }
@@ -1209,7 +1217,9 @@ function addMsg(role, text) {
   scrollBottom();
 }
 
+let typingElapsedTimer = null;
 function showTyping() {
+  removeTyping();
   const roleObj = ROLES[EXP.role];
   const msgs = document.getElementById('messages');
   const div = document.createElement('div');
@@ -1227,6 +1237,19 @@ function showTyping() {
     d.className = 'dot';
     bubble.appendChild(d);
   });
+  // API不提供真实完成百分比，因此显示真实等待秒数，不制造虚假进度。
+  const status = document.createElement('span');
+  status.className = 'typing-status';
+  status.style.cssText = 'margin-left:10px;font-size:12px;color:var(--dim);white-space:nowrap;';
+  status.textContent = 'AI正在分析 · 已等待0秒';
+  bubble.appendChild(status);
+  const startedAt = Date.now();
+  typingElapsedTimer = setInterval(() => {
+    const secs = Math.floor((Date.now() - startedAt) / 1000);
+    status.textContent = secs >= 25
+      ? `AI仍在生成，请耐心等待 · ${secs}秒`
+      : `AI正在分析 · 已等待${secs}秒`;
+  }, 1000);
 
   div.appendChild(av);
   div.appendChild(bubble);
@@ -1235,6 +1258,10 @@ function showTyping() {
 }
 
 function removeTyping() {
+  if (typingElapsedTimer !== null) {
+    clearInterval(typingElapsedTimer);
+    typingElapsedTimer = null;
+  }
   const t = document.getElementById('typing');
   if (t) t.remove();
 }
